@@ -105,13 +105,17 @@ plain `http://localhost`, since browsers treat localhost as a secure context
 
 ## Data model notes
 
-- **Running total hours** are a ledger: each log entry's "Total Hours" is
-  computed as *(previous entry's total, or the equipment's starting reading
-  if there isn't one yet) + hours used*, in the order entries were created.
-  Editing or deleting an entry automatically recalculates every entry after
-  it, so the running total always stays consistent. The entry `date` field
-  is just a record of when the work happened (so you can backdate a forgotten
-  entry) — it doesn't reorder the ledger.
+- **Total hours is what you type in** — read it straight off the machine's
+  hour meter when you log an entry (the field is pre-filled with the last
+  known reading, so you're just dialing it up to what's on the meter now).
+  **Hours used is always derived**, shown live as *(total hours you entered) −
+  (previous reading)*. Entries form a ledger in the order they were created:
+  a new total can't be less than the previous reading or more than the next
+  logged reading, which keeps the meter history monotonic. Editing or
+  deleting an entry automatically recalculates the derived hours-used for
+  entries around it. The entry `date` field is just a record of when the
+  work happened (so you can backdate a forgotten entry) — it doesn't reorder
+  the ledger.
 - Deleting a piece of equipment deletes its log entries too (you're asked to
   confirm first, and told how many entries will go with it).
 - Quick-note presets are fully user-editable (Settings — the pencil icon in

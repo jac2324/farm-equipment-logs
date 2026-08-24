@@ -35,8 +35,9 @@ const els = {
 
   formEntry: document.getElementById('form-entry'),
   entryDate: document.getElementById('entry-date'),
-  entryHoursUsed: document.getElementById('entry-hours-used'),
-  entryTotalPreview: document.getElementById('entry-total-preview'),
+  entryTotalHours: document.getElementById('entry-total-hours'),
+  entryPreviousTotalHint: document.getElementById('entry-previous-total-hint'),
+  entryHoursUsedPreview: document.getElementById('entry-hours-used-preview'),
   entryQuicknoteChips: document.getElementById('entry-quicknote-chips'),
   entryNotes: document.getElementById('entry-notes'),
   entryFormError: document.getElementById('entry-form-error'),
@@ -382,7 +383,7 @@ els.formEquipment.addEventListener('submit', async (e) => {
     }
   } catch (err) {
     console.error(err);
-    showError(els.eqFormError, 'Could not save. Please try again.');
+    showError(els.eqFormError, err.message || 'Could not save. Please try again.');
   }
 });
 
@@ -508,10 +509,11 @@ async function renderEntryForm(equipmentId, entryId) {
   if (entryId == null) {
     setHeader({ title: 'Add Entry', subtitle: eq.name, showBack: true });
     els.entryDate.value = db.todayISO();
-    els.entryHoursUsed.value = '';
+    state.previousTotal = await db.getPreviousTotal(equipmentId, null);
+    // Pre-fill with the current reading so the user just dials it up to what's on the meter now.
+    els.entryTotalHours.value = state.previousTotal;
     els.entryNotes.value = '';
     els.entryDeleteRow.style.display = 'none';
-    state.previousTotal = await db.getPreviousTotal(equipmentId, null);
   } else {
     setHeader({ title: 'Edit Entry', subtitle: eq.name, showBack: true });
     const entry = await db.getLogEntry(entryId);
@@ -521,22 +523,23 @@ async function renderEntryForm(equipmentId, entryId) {
       return;
     }
     els.entryDate.value = entry.date;
-    els.entryHoursUsed.value = entry.hoursUsed;
+    state.previousTotal = await db.getPreviousTotal(equipmentId, entryId);
+    els.entryTotalHours.value = entry.totalHours;
     els.entryNotes.value = entry.notes || '';
     els.entryDeleteRow.style.display = 'block';
-    state.previousTotal = await db.getPreviousTotal(equipmentId, entryId);
   }
 
+  els.entryPreviousTotalHint.textContent = `Previous reading: ${fmtHours(state.previousTotal)} hrs`;
   await renderQuickNoteChips();
-  updateTotalPreview();
+  updateHoursUsedPreview();
 }
 
-function updateTotalPreview() {
-  const hours = Number(els.entryHoursUsed.value);
-  const used = Number.isFinite(hours) && hours >= 0 ? hours : 0;
-  els.entryTotalPreview.textContent = fmtHours(state.previousTotal + used);
+function updateHoursUsedPreview() {
+  const total = Number(els.entryTotalHours.value);
+  const used = Number.isFinite(total) ? total - state.previousTotal : 0;
+  els.entryHoursUsedPreview.textContent = fmtHours(used);
 }
-els.entryHoursUsed.addEventListener('input', updateTotalPreview);
+els.entryTotalHours.addEventListener('input', updateHoursUsedPreview);
 
 async function renderQuickNoteChips() {
   const notes = await db.listQuickNotes();
@@ -565,16 +568,16 @@ els.formEntry.addEventListener('submit', async (e) => {
   e.preventDefault();
   showError(els.entryFormError, '');
 
-  const hoursUsed = Number(els.entryHoursUsed.value);
-  if (els.entryHoursUsed.value === '' || !Number.isFinite(hoursUsed) || hoursUsed < 0) {
-    showError(els.entryFormError, 'Hours used must be zero or a positive number.');
+  const totalHours = Number(els.entryTotalHours.value);
+  if (els.entryTotalHours.value === '' || !Number.isFinite(totalHours) || totalHours < 0) {
+    showError(els.entryFormError, 'Total hours must be zero or a positive number.');
     return;
   }
 
   const payload = {
     equipmentId: entryFormEquipmentId,
     date: els.entryDate.value || db.todayISO(),
-    hoursUsed,
+    totalHours,
     notes: els.entryNotes.value,
   };
 

@@ -119,15 +119,24 @@ export async function addEquipment({ name, notes, startHours, dateAdded }) {
 export async function updateEquipment(id, { name, notes, startHours, dateAdded }) {
   const existing = await getEquipment(id);
   if (!existing) throw new Error('Equipment not found');
+  const newStartHours = Number(startHours) || 0;
+
+  const entries = await listEntriesForEquipment(id);
+  if (entries.length && newStartHours > entries[0].totalHours) {
+    throw new Error(
+      `Starting hours can't be greater than the first log entry's reading of ${round2(entries[0].totalHours)}.`
+    );
+  }
+
   const updated = {
     ...existing,
     name: name.trim(),
     notes: (notes || '').trim(),
-    startHours: Number(startHours) || 0,
+    startHours: newStartHours,
     dateAdded: dateAdded || existing.dateAdded,
   };
   await putOne(STORE_EQUIPMENT, updated);
-  // Starting hours changing affects the whole ledger — recalc.
+  // Starting hours changing affects the first entry's derived hours-used — recalc.
   await recalcEquipmentLedger(id);
   return updated;
 }
@@ -183,34 +192,55 @@ export async function getPreviousTotal(equipmentId, beforeEntryId = null) {
   return entries[idx - 1].totalHours;
 }
 
-export async function addLogEntry({ equipmentId, date, hoursUsed, notes }) {
-  const hours = Number(hoursUsed);
-  if (!Number.isFinite(hours) || hours < 0) throw new Error('Hours used must be zero or a positive number');
+/** The total of the ledger entry right after a given entry, or null if it's the last (no upper bound). */
+export async function getNextTotal(equipmentId, afterEntryId) {
+  const entries = await listEntriesForEquipment(equipmentId);
+  const idx = entries.findIndex((e) => e.id === afterEntryId);
+  if (idx === -1 || idx === entries.length - 1) return null;
+  return entries[idx + 1].totalHours;
+}
+
+/** Log entries are keyed off the machine's hour-meter reading (totalHours); hoursUsed is always derived. */
+export async function addLogEntry({ equipmentId, date, totalHours, notes }) {
+  const total = Number(totalHours);
+  if (!Number.isFinite(total)) throw new Error('Total hours must be a number.');
+
   const previousTotal = await getPreviousTotal(equipmentId, null);
-  const totalHours = round2(previousTotal + hours);
+  if (total < previousTotal) {
+    throw new Error(`Total hours can't be less than the current reading of ${round2(previousTotal)}.`);
+  }
+
   return addOne(STORE_ENTRIES, {
     equipmentId,
     date: date || todayISO(),
-    hoursUsed: round2(hours),
-    totalHours,
+    totalHours: round2(total),
+    hoursUsed: round2(total - previousTotal),
     notes: (notes || '').trim(),
   });
 }
 
-export async function updateLogEntry(entryId, { date, hoursUsed, notes }) {
+export async function updateLogEntry(entryId, { date, totalHours, notes }) {
   const t = await tx(STORE_ENTRIES, 'readonly');
   const existing = await reqToPromise(t.objectStore(STORE_ENTRIES).get(entryId));
   if (!existing) throw new Error('Entry not found');
 
-  const hours = Number(hoursUsed);
-  if (!Number.isFinite(hours) || hours < 0) throw new Error('Hours used must be zero or a positive number');
+  const total = Number(totalHours);
+  if (!Number.isFinite(total)) throw new Error('Total hours must be a number.');
 
   const previousTotal = await getPreviousTotal(existing.equipmentId, entryId);
+  if (total < previousTotal) {
+    throw new Error(`Total hours can't be less than the previous reading of ${round2(previousTotal)}.`);
+  }
+  const nextTotal = await getNextTotal(existing.equipmentId, entryId);
+  if (nextTotal != null && total > nextTotal) {
+    throw new Error(`Total hours can't be more than the next logged reading of ${round2(nextTotal)}.`);
+  }
+
   const updated = {
     ...existing,
     date: date || existing.date,
-    hoursUsed: round2(hours),
-    totalHours: round2(previousTotal + hours),
+    totalHours: round2(total),
+    hoursUsed: round2(total - previousTotal),
     notes: (notes || '').trim(),
   };
   await putOne(STORE_ENTRIES, updated);
@@ -225,20 +255,26 @@ export async function deleteLogEntry(entryId) {
   await recalcEquipmentLedger(entry.equipmentId);
 }
 
-/** Recompute every entry's totalHours in ledger order (used after edits/deletes/starting-hour changes). */
+/**
+ * Recompute every entry's hoursUsed in ledger order (used after edits/deletes/
+ * starting-hour changes). totalHours is the authoritative, user-entered hour-meter
+ * reading and is never changed here — only the derived hoursUsed (the gap from the
+ * previous reading) is kept in sync.
+ */
 async function recalcEquipmentLedger(equipmentId) {
   const equipment = await getEquipment(equipmentId);
   if (!equipment) return;
   const entries = await listEntriesForEquipment(equipmentId);
-  let running = equipment.startHours;
+  let previousTotal = equipment.startHours;
   const t = await tx(STORE_ENTRIES, 'readwrite');
   const store = t.objectStore(STORE_ENTRIES);
   for (const entry of entries) {
-    running = round2(running + entry.hoursUsed);
-    if (entry.totalHours !== running) {
-      entry.totalHours = running;
+    const hoursUsed = round2(entry.totalHours - previousTotal);
+    if (entry.hoursUsed !== hoursUsed) {
+      entry.hoursUsed = hoursUsed;
       store.put(entry);
     }
+    previousTotal = entry.totalHours;
   }
 }
 

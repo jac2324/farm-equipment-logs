@@ -87,12 +87,13 @@
         <input type="date" id="entry-date" required />
       </div>
       <div class="field">
-        <label for="entry-hours-used">Hours used</label>
-        <input type="number" id="entry-hours-used" inputmode="decimal" step="0.1" min="0" placeholder="0.0" required />
+        <label for="entry-total-hours">Total hours (read off the hour meter)</label>
+        <input type="number" id="entry-total-hours" inputmode="decimal" step="0.1" min="0" placeholder="0.0" required />
+        <div class="hint" id="entry-previous-total-hint"></div>
       </div>
       <div class="computed-total">
-        <span class="lbl">New total hours</span>
-        <span class="val" id="entry-total-preview">0.0</span>
+        <span class="lbl">Hours used</span>
+        <span class="val" id="entry-hours-used-preview">0.0</span>
       </div>
       <div class="field">
         <label>Quick notes (tap to add)</label>

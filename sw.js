@@ -6,7 +6,7 @@
 // Bump CACHE_NAME whenever shell files change so clients pick up updates.
 // ---------------------------------------------------------------------------
 
-const CACHE_NAME = 'farm-tracker-v1';
+const CACHE_NAME = 'farm-tracker-v2';
 
 // Paths are relative to this file's location, so this works whether the app
 // is deployed at a domain root or under a GitHub Pages project subpath.
